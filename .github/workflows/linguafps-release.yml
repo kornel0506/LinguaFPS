@@ -94,7 +94,9 @@ jobs:
           python scripts/audit-linguafps-release.py "dist-release/LinguaFPS-$env:VERSION-source.zip" $archive
           $staging = Get-ChildItem src-tauri/target -Directory -Filter 'linguafps-package-*' |
             Sort-Object LastWriteTime | Select-Object -Last 1
-          python scripts/audit-linguafps-release.py (Join-Path $staging.FullName 'files')
+          if (!$staging) { throw 'Installer staging directory was not found.' }
+          $payload = Join-Path $staging.FullName 'files'
+          python scripts/audit-linguafps-release.py (Join-Path $payload 'LinguaFPS.exe') (Join-Path $payload 'linguaplay-translation-worker.exe') (Join-Path $payload 'Install-LinguaFpsUpdate.ps1') (Join-Path $payload 'qml/Veyra')
       - uses: actions/upload-artifact@v4
         with:
           name: linguafps-windows

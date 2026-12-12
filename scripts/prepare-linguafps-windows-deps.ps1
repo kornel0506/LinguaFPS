@@ -27,7 +27,9 @@ Checkout-Dependency 'https://github.com/microsoft/vcpkg.git' '30ef65cad98f08e719
 $env:VCPKG_DEFAULT_BINARY_CACHE = (New-Item (Join-Path $work 'cache') -ItemType Directory -Force).FullName
 Push-Location $vcpkg
 try {
-    & "$vcpkg/vcpkg.exe" install 'ffmpeg[core,avcodec,avformat,avfilter,swresample,swscale]:x64-windows' --classic
+    # A cached binary alone cannot recreate the patched source tree. Force a source build
+    # whenever no already-audited dependency bundle is supplied.
+    & "$vcpkg/vcpkg.exe" install 'ffmpeg[core,avcodec,avformat,avfilter,swresample,swscale]:x64-windows' --classic --binarysource=clear
 } finally { Pop-Location }
 $ffmpeg = (New-Item (Join-Path $dest 'ffmpeg') -ItemType Directory).FullName
 foreach ($part in 'bin','include','lib','share') { Copy-Item "$vcpkg/installed/x64-windows/$part" $ffmpeg -Recurse }
