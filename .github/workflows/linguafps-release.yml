@@ -20,6 +20,7 @@ jobs:
   build:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: windows-2022
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh
@@ -30,20 +31,22 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Prepare the verified Windows dependency bundle
-        env:
-          DEPS_URL: ${{ vars.LINGUAFPS_BUILD_DEPS_URL }}
-          DEPS_SHA256: ${{ vars.LINGUAFPS_BUILD_DEPS_SHA256 }}
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Prepare verified Windows dependencies and corresponding source
         run: |
-          $uri = [uri]$env:DEPS_URL
-          if (!$uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or
-              $env:DEPS_SHA256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Set the dependency URL and digest.' }
-          $zip = Join-Path $env:RUNNER_TEMP 'linguafps-build-deps.zip'
-          Invoke-WebRequest -Uri $uri -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ine $env:DEPS_SHA256) { throw 'Build dependency checksum mismatch.' }
+          $psNativeCommandUseErrorActionPreference = $true
           $deps = Join-Path $env:RUNNER_TEMP 'linguafps-build-deps'
-          Expand-Archive -LiteralPath $zip -DestinationPath $deps
+          ./scripts/prepare-linguafps-windows-deps.ps1 -Destination $deps
           "LINGUAFPS_BUILD_DEPS=$deps" | Out-File $env:GITHUB_ENV -Append
+      - name: Install NSIS
+        run: |
+          $psNativeCommandUseErrorActionPreference = $true
+          choco install nsis --yes --no-progress
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File $env:GITHUB_PATH -Append
       - name: Check out the pinned PushFPS base
         run: |
           $psNativeCommandUseErrorActionPreference = $true

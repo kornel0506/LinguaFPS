@@ -24,17 +24,25 @@ inline constexpr const char* kUpdatePublicKeyPem = R"PEM($pem
 )PEM";
 "@ | Set-Content -LiteralPath $config -Encoding ascii
 } elseif (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config }
+$qtRoot = if ($env:QT_ROOT_DIR) { $env:QT_ROOT_DIR } else { "$depsPath/qt/6.8.3/msvc2022_64" }
+$dxc = "$depsPath/windows-sdk/c/bin/10.0.26100.0/x64/dxc.exe"
+if (!(Test-Path $dxc)) {
+    $dxc = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Filter dxc.exe -Recurse |
+        Where-Object DirectoryName -match '[\\/]x64$' | Sort-Object FullName -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (!$dxc) { throw 'DXC is missing from the installed Windows SDK.' }
 $options = @(
  '-DCMAKE_BUILD_TYPE=Release', "-DVEYRA_DISPLAY_VERSION=$Version",
- "-DCMAKE_PREFIX_PATH=$depsPath/qt/6.8.3/msvc2022_64", '-DVEYRA_BUILD_QML_UI=ON',
- "-DVEYRA_DXC_EXECUTABLE=$depsPath/windows-sdk/c/bin/10.0.26100.0/x64/dxc.exe",
+ "-DCMAKE_PREFIX_PATH=${qtRoot}", '-DVEYRA_BUILD_QML_UI=ON',
+ "-DVEYRA_DXC_EXECUTABLE=$dxc",
  '-DLP_FRAME_INPUT_REDUCED_BUILD=ON', '-DVEYRA_ENABLE_LIBDOVI=OFF', '-DVEYRA_ENABLE_DEINTERLACE=OFF',
  '-DVEYRA_ENABLE_EXPERIMENTAL_DLSSNR=ON', '-DVEYRA_ENABLE_D3D12_DEBUG=OFF',
  "-DVEYRA_DLSS_SDK_ROOT=$depsPath/dlss", "-DVEYRA_FFMPEG_ROOT=$depsPath/ffmpeg", "-DVEYRA_NVENC_HEADERS_ROOT=$depsPath/nv-codec-headers"
 )
 cmake -S $source -B $build -G Ninja @options
 cmake --build $build --parallel 6 --target veyra_qml_ui veyra_frame_input_tests veyra_update_checker_tests veyra_update_verify_tests
-$qt = "$depsPath/qt/6.8.3/msvc2022_64/bin"
+$qt = "${qtRoot}/bin"
 $env:PATH = "$qt;$depsPath/ffmpeg/bin;$env:PATH"
 & "$qt/windeployqt.exe" --release --no-translations --qmldir "$source/qml" "$build/PushFPS.exe"
 $ffmpegDlls = @(Get-ChildItem "$depsPath/ffmpeg/bin" -Filter "*.dll")
@@ -44,10 +52,11 @@ $ffmpegDlls | Copy-Item -Destination $build -Force
 if (Test-Path "$depsPath/redistributable/runtime") {
     Copy-Item "$depsPath/redistributable/runtime" $build -Recurse -Force
 }
-$env:PATH = "$depsPath/qt/6.8.3/msvc2022_64/bin;$depsPath/ffmpeg/bin;$env:PATH"
+$env:PATH = "${qtRoot}/bin;$depsPath/ffmpeg/bin;$env:PATH"
 foreach ($test in 'veyra_frame_input_tests','veyra_update_checker_tests','veyra_update_verify_tests') {
-    & (Join-Path $build "$test.exe")
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $run = Start-Process (Join-Path $build "$test.exe") -WindowStyle Hidden -PassThru
+    if (!$run.WaitForExit(60000)) { Stop-Process -Id $run.Id; throw "$test timed out." }
+    if ($run.ExitCode -ne 0) { throw "$test failed: $($run.ExitCode)" }
 }
 npm ci
 npm run build
