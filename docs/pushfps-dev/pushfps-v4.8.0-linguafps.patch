@@ -2651,10 +2651,10 @@ index eb8f093..df04f14 100644
      });
  }
  void UpdateChecker::check(bool manual) {
-+    if (veyra::runtime::isLinguaFps()) {
-+        if (manual) emit notice(tr("LinguaFPS updates are installed using a new LinguaFPS installer."), false);
-+        return;
-+    }
++    // The configured LinguaFPS release feed is used by installed builds.
++    // An unconfigured development build has an empty endpoint and reports
++    // that status below on manual checks.
++
      if (checking()) { manual_ = manual_ || manual; return; }
      manual_ = manual;
 +    if(endpoint_.isEmpty()){ if(manual)emit notice(tr("LinguaFPS release repository is not configured."),true); return; }
