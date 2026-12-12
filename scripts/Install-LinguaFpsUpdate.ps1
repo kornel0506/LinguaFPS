@@ -21,6 +21,10 @@ try {
     }
     $old = Get-Process -Id $WaitForPid -ErrorAction SilentlyContinue
     if ($old -and !$old.WaitForExit(60000)) { throw 'LinguaFPS did not close in time.' }
+    # A detached helper can inherit the old application's working directory.
+    # Windows keeps that directory open until the helper leaves it.
+    Set-Location -LiteralPath $parent
+    [IO.Directory]::SetCurrentDirectory($parent)
     if ((Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash -ne $ExpectedHash) { throw 'The verified installer changed.' }
     $setup = Start-Process -FilePath $Installer -WindowStyle Hidden -PassThru -ArgumentList @('/S','/UPDATESTAGE',"/D=$stage")
     if (!$setup.WaitForExit(240000) -or $setup.ExitCode -ne 0) { throw 'Staging the update failed.' }
