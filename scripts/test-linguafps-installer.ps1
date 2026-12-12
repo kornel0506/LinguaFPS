@@ -10,6 +10,12 @@ $exe = Join-Path $install 'LinguaFPS.exe'
 $worker = Join-Path $install 'linguaplay-translation-worker.exe'
 $expected = (Get-FileHash 'src-tauri/target/release/linguaplay.exe').Hash
 if ((Get-FileHash $worker).Hash -ne $expected) { throw 'The packaged worker differs from the release build.' }
+$helperName = 'Install-LinguaFpsUpdate.ps1'
+$expectedHelper = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $helperName)).Hash
+if ((Get-FileHash -LiteralPath (Join-Path $install $helperName)).Hash -ne $expectedHelper) {
+    throw 'The installed update helper differs from the checked-out source.'
+}
+Write-Output "Installed update helper matches the checked-out source (SHA-256 $expectedHelper)."
 $originalLog = $env:VEYRA_LOG_FILE
 try {
     $env:VEYRA_LOG_FILE = Join-Path $root 'app.log'
