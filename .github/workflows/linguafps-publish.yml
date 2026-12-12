@@ -1,0 +1,88 @@
+name: Publish verified LinguaFPS Windows build
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: LinguaFPS version
+        required: true
+      build_run:
+        description: Successful LinguaFPS Windows release run ID
+        required: true
+permissions:
+  contents: read
+
+concurrency:
+  group: linguafps-publish
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source: ${{ steps.run.outputs.source }}
+    steps:
+      - name: Confirm the build came from this repository's default branch
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RUN_ID: ${{ inputs.build_run }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+          jq -e --arg branch "$DEFAULT_BRANCH" --arg repo "$GITHUB_REPOSITORY"             '.conclusion=="success" and .event=="workflow_dispatch" and .path==".github/workflows/linguafps-release.yml" and .head_branch==$branch and .head_repository.full_name==$repo and (.head_sha|test("^[0-9a-f]{40}$"))' <<< "$json"
+          echo "source=$(jq -r .head_sha <<< "$json")" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: verify
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment: linguafps-production
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          name: linguafps-windows
+      - name: Sign and publish the reviewed build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_REPO: ${{ vars.LINGUAFPS_RELEASE_REPO }}
+          UPDATE_PUBLIC_KEY: ${{ vars.LINGUAFPS_UPDATE_PUBLIC_KEY }}
+          UPDATE_SIGNING_KEY: ${{ secrets.LINGUAFPS_UPDATE_SIGNING_KEY }}
+          SOURCE: ${{ needs.verify.outputs.source }}
+        run: |
+          set -euo pipefail
+          test "$RELEASE_REPO" = "$GITHUB_REPOSITORY"
+          test -n "$UPDATE_SIGNING_KEY"
+          test -n "$UPDATE_PUBLIC_KEY"
+          installer="LinguaFPS-Setup-$VERSION-x64.exe"
+          test -f "$installer"
+          test -f "LinguaFPS-$VERSION-source.zip"
+          test -f "PushFPS-$VERSION-native-source.zip"
+          test -f ffmpeg-vcpkg-source.zip
+          test -f qt-6.8.3-source.zip
+          umask 077
+          key="$(mktemp)"
+          pub="$(mktemp)"
+          trap 'rm -f -- "$key" "$pub"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$pub"
+          sha256sum "$installer" *-source.zip > SHA256SUMS.txt
+          openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign "$key" -out SHA256SUMS.txt.sig SHA256SUMS.txt
+          openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify "$pub" -signature SHA256SUMS.txt.sig SHA256SUMS.txt
+          tag="v$VERSION"
+          test "$(gh release view "$tag" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" = true
+          gh release edit "$tag" --repo "$RELEASE_REPO" --target "$SOURCE"
+          gh release upload "$tag" "$installer" *-source.zip SHA256SUMS.txt SHA256SUMS.txt.sig --repo "$RELEASE_REPO" --clobber
+          gh release edit "$tag" --repo "$RELEASE_REPO" --draft=false --latest
