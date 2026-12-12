@@ -10,17 +10,19 @@ function Get-VerifiedFile($Url, $Path, $Sha256) {
     Invoke-WebRequest $Url -OutFile $Path
     if ((Get-FileHash $Path).Hash -ine $Sha256) { throw "Dependency checksum mismatch for $Url" }
 }
-function Checkout-Dependency($Url, $Revision, $Path) {
+function Checkout-Dependency($Url, $Revision, $Path, $Expected) {
     git init -q $Path
     git -C $Path fetch -q --depth 1 $Url $Revision
     git -C $Path checkout -q --detach FETCH_HEAD
-    Write-Output "$Url $(git -C $Path rev-parse HEAD)"
+    $actual = git -C $Path rev-parse HEAD
+    if ($actual -ne $Expected) { throw "Unexpected source revision for $Url" }
+    Write-Output "$Url $actual"
 }
 
-Checkout-Dependency 'https://github.com/NVIDIA/DLSS.git' 'refs/tags/v310.7.0' (Join-Path $dest 'dlss')
-Checkout-Dependency 'https://github.com/FFmpeg/nv-codec-headers.git' 'refs/tags/n13.0.19.0' (Join-Path $dest 'nv-codec-headers')
+Checkout-Dependency 'https://github.com/NVIDIA/DLSS.git' 'refs/tags/v310.7.0' (Join-Path $dest 'dlss') 'a291cc7d2cc642a51566f3dfd5376f635cd1b284'
+Checkout-Dependency 'https://github.com/FFmpeg/nv-codec-headers.git' 'refs/tags/n13.0.19.0' (Join-Path $dest 'nv-codec-headers') 'e844e5b26f46bb77479f063029595293aa8f812d'
 $vcpkg = Join-Path $work 'vcpkg'
-Checkout-Dependency 'https://github.com/microsoft/vcpkg.git' '30ef65cad98f08e7197c9a1656fbd871bcb72f2d' $vcpkg
+Checkout-Dependency 'https://github.com/microsoft/vcpkg.git' '30ef65cad98f08e7197c9a1656fbd871bcb72f2d' $vcpkg '30ef65cad98f08e7197c9a1656fbd871bcb72f2d'
 & "$vcpkg/bootstrap-vcpkg.bat" -disableMetrics
 $env:VCPKG_DEFAULT_BINARY_CACHE = (New-Item (Join-Path $work 'cache') -ItemType Directory -Force).FullName
 Push-Location $vcpkg
@@ -44,8 +46,8 @@ foreach ($package in Get-ChildItem "$vcpkg/installed/x64-windows/share" -Directo
 tar -a -cf (Join-Path $sources 'ffmpeg-vcpkg-source.zip') -C $vcpkg @sourcePaths
 
 $qtName = 'qt-everywhere-src-6.8.3.zip'
-$qtUrl = "https://download.qt.io/official_releases/qt/6.8/6.8.3/single/$qtName"
-$qtHash = ((Invoke-RestMethod "$qtUrl.sha256").ToString().Trim() -split '\s+')[0]
+$qtUrl = "https://download.qt.io/archive/qt/6.8/6.8.3/single/$qtName"
+$qtHash = '51acbdb32aa5e74cd8f7a2b30acef90739369ad10b665a2d4dd7ba446c1069b0'
 Get-VerifiedFile $qtUrl (Join-Path $sources 'qt-6.8.3-source.zip') $qtHash
 
 # Preserve all of the build inputs' hashes so the complete runner-generated bundle can be reproduced.

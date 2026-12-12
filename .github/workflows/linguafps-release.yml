@@ -33,7 +33,7 @@ jobs:
           arch: x64
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: ${{ vars.LINGUAFPS_QT_VERSION }}
           arch: win64_msvc2022_64
           cache: true
       - name: Prepare verified Windows dependencies and corresponding source
