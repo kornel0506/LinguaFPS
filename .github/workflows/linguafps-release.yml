@@ -36,12 +36,31 @@ jobs:
           version: ${{ vars.LINGUAFPS_QT_VERSION }}
           arch: win64_msvc2022_64
           cache: true
+      - uses: actions/cache/restore@v4
+        id: deps
+        with:
+          path: ${{ runner.temp }}/linguafps-build-deps
+          key: linguafps-win-x64-qt683-vcpkg-30ef65c-sources-v1
       - name: Prepare verified Windows dependencies and corresponding source
         run: |
           $psNativeCommandUseErrorActionPreference = $true
           $deps = Join-Path $env:RUNNER_TEMP 'linguafps-build-deps'
-          ./scripts/prepare-linguafps-windows-deps.ps1 -Destination $deps
+          if ('${{ steps.deps.outputs.cache-hit }}' -ne 'true') {
+            ./scripts/prepare-linguafps-windows-deps.ps1 -Destination $deps
+          }
+          foreach ($line in Get-Content (Join-Path $deps 'SHA256SUMS.txt')) {
+            if ($line -notmatch '^([a-f0-9]{64})  (.+)$') { throw 'Malformed dependency manifest.' }
+            $expected = $Matches[1]
+            $file = [IO.Path]::GetFullPath((Join-Path $deps $Matches[2]))
+            if (!$file.StartsWith($deps + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+                (Get-FileHash -LiteralPath $file).Hash -ine $expected) { throw 'Dependency integrity check failed.' }
+          }
           "LINGUAFPS_BUILD_DEPS=$deps" | Out-File $env:GITHUB_ENV -Append
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/linguafps-build-deps
+          key: linguafps-win-x64-qt683-vcpkg-30ef65c-sources-v1
       - name: Install NSIS
         run: |
           $psNativeCommandUseErrorActionPreference = $true
@@ -55,7 +74,8 @@ jobs:
           if (Test-Path $native) { throw 'Use an ephemeral or clean runner workspace.' }
           git -c core.autocrlf=false clone --depth 1 --branch v4.8.0 https://github.com/DosukaSOL/PushFPS $native
           if ((git -C $native rev-parse HEAD) -ne '3da023f87ead10fddfabf63e2c5c2019b5f12430') { throw 'Unexpected upstream commit' }
-          git -C $native -c core.autocrlf=false apply --index (Resolve-Path 'docs/pushfps-dev/pushfps-v4.8.0-linguafps.patch').Path
+          python -c "import pathlib,subprocess; pathlib.Path(r'upstream-port.patch').write_bytes(subprocess.check_output(['git','show','HEAD:docs/pushfps-dev/pushfps-v4.8.0-linguafps.patch']))"
+          git -C $native -c core.autocrlf=false apply --index (Resolve-Path upstream-port.patch).Path
       - name: Build and unit-test
         env:
           VERSION: ${{ inputs.version }}
