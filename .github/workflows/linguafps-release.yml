@@ -89,7 +89,9 @@ jobs:
           $rawArchive = Join-Path $env:RUNNER_TEMP 'native-source-unreviewed.zip'
           git -C src-tauri/target/pushfps-480-linguafps archive --format=zip --output=$rawArchive HEAD
           python scripts/sanitize-linguafps-source-archive.py $rawArchive $archive
-          python scripts/audit-linguafps-release.py dist-release
+          # Check first-party files separately. The dependency archives derive from
+          # the pinned Qt SHA-256 and vcpkg source hashes and patch recipes.
+          python scripts/audit-linguafps-release.py "dist-release/LinguaFPS-$env:VERSION-source.zip" $archive
           $staging = Get-ChildItem src-tauri/target -Directory -Filter 'linguafps-package-*' |
             Sort-Object LastWriteTime | Select-Object -Last 1
           python scripts/audit-linguafps-release.py (Join-Path $staging.FullName 'files')
@@ -98,6 +100,7 @@ jobs:
           name: linguafps-windows
           path: dist-release/*
           if-no-files-found: error
+          compression-level: 0
 
   publish:
     if: inputs.publish

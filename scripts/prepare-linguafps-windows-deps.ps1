@@ -33,7 +33,7 @@ $ffmpeg = (New-Item (Join-Path $dest 'ffmpeg') -ItemType Directory).FullName
 foreach ($part in 'bin','include','lib','share') { Copy-Item "$vcpkg/installed/x64-windows/$part" $ffmpeg -Recurse }
 # vcpkg checks source archive hashes in the port recipes. Ship the exact extracted/patched
 # sources from the same build and the pinned recipes that selected all transitive libraries.
-$sourcePaths = @('ports','triplets','scripts')
+$sourcePaths = @('ports','triplets','scripts','LICENSE.txt','bootstrap-vcpkg.bat','bootstrap-vcpkg.sh')
 foreach ($package in 'ffmpeg','zlib','bzip2','liblzma','openssl','dav1d','iconv','libiconv') {
     if (Test-Path "$vcpkg/buildtrees/$package/src") {
         $sourcePaths += "buildtrees/$package/src"
@@ -43,7 +43,8 @@ foreach ($package in Get-ChildItem "$vcpkg/installed/x64-windows/share" -Directo
     $relative = "buildtrees/$($package.Name)/src"
     if ((Test-Path (Join-Path $vcpkg $relative)) -and $relative -notin $sourcePaths) { $sourcePaths += $relative }
 }
-tar -a -cf (Join-Path $sources 'ffmpeg-vcpkg-source.zip') -C $vcpkg @sourcePaths
+if (!(Test-Path "$vcpkg/buildtrees/ffmpeg/src")) { throw 'Matching FFmpeg source tree was not retained.' }
+python (Join-Path $PSScriptRoot 'archive-linguafps-dependency-source.py') $vcpkg (Join-Path $sources 'ffmpeg-vcpkg-source.zip') @sourcePaths
 
 $qtName = 'qt-everywhere-src-6.8.3.zip'
 $qtUrl = "https://download.qt.io/archive/qt/6.8/6.8.3/single/$qtName"
