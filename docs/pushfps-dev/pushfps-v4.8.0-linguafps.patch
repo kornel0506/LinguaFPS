@@ -95,7 +95,7 @@ index 0106565..58a34aa 100644
      const QStringList args = QCoreApplication::arguments();
      QString openPath;
      QVariantMap testOptions;
-+    if(veyra::runtime::isLinguaFps())testOptions.insert(QStringLiteral("noUpdateCheck"),true);
++    // Only the explicit --no-update-check option disables startup update checks.
      if (updateProbe) testOptions.insert(QStringLiteral("portableUpdateProbe"), true);
      if(qEnvironmentVariableIsSet("VEYRA_TEST_DISABLE_PAUSED_UI_IDLE"))
          testOptions.insert(QStringLiteral("disablePausedUiIdle"),true);
