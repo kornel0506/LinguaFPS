@@ -1,0 +1,137 @@
+name: LinguaFPS Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: LinguaFPS version (X.Y.Z)
+        required: true
+      publish:
+        description: Submit the tested build for release approval
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+concurrency:
+  group: linguafps-windows-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Prepare the verified Windows dependency bundle
+        env:
+          DEPS_URL: ${{ vars.LINGUAFPS_BUILD_DEPS_URL }}
+          DEPS_SHA256: ${{ vars.LINGUAFPS_BUILD_DEPS_SHA256 }}
+        run: |
+          $uri = [uri]$env:DEPS_URL
+          if (!$uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or
+              $env:DEPS_SHA256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Set the dependency URL and digest.' }
+          $zip = Join-Path $env:RUNNER_TEMP 'linguafps-build-deps.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ine $env:DEPS_SHA256) { throw 'Build dependency checksum mismatch.' }
+          $deps = Join-Path $env:RUNNER_TEMP 'linguafps-build-deps'
+          Expand-Archive -LiteralPath $zip -DestinationPath $deps
+          "LINGUAFPS_BUILD_DEPS=$deps" | Out-File $env:GITHUB_ENV -Append
+      - name: Check out the pinned PushFPS base
+        run: |
+          $psNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force src-tauri/target | Out-Null
+          $native = 'src-tauri/target/pushfps-480-linguafps'
+          if (Test-Path $native) { throw 'Use an ephemeral or clean runner workspace.' }
+          git -c core.autocrlf=false clone --depth 1 --branch v4.8.0 https://github.com/DosukaSOL/PushFPS $native
+          if ((git -C $native rev-parse HEAD) -ne '3da023f87ead10fddfabf63e2c5c2019b5f12430') { throw 'Unexpected upstream commit' }
+          git -C $native -c core.autocrlf=false apply --index (Resolve-Path 'docs/pushfps-dev/pushfps-v4.8.0-linguafps.patch').Path
+      - name: Build and unit-test
+        env:
+          VERSION: ${{ inputs.version }}
+          RELEASE_REPO: ${{ vars.LINGUAFPS_RELEASE_REPO }}
+          RELEASE_PUBLIC_KEY: ${{ vars.LINGUAFPS_UPDATE_PUBLIC_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          $psNativeCommandUseErrorActionPreference = $true
+          $release = @{}
+          if ($env:RELEASE_REPO -and $env:RELEASE_PUBLIC_KEY) {
+            $pem = Join-Path $env:RUNNER_TEMP 'linguafps-public.pem'
+            Set-Content -LiteralPath $pem -Value $env:RELEASE_PUBLIC_KEY
+            $release = @{ ReleaseRepo=$env:RELEASE_REPO; PublicKeyFile=$pem }
+          } elseif ($env:PUBLISH -eq 'true') { throw 'Production builds require the release repository and public key.' }
+          ./scripts/build-linguafps-windows.ps1 -Deps $env:LINGUAFPS_BUILD_DEPS -Version $env:VERSION @release
+      - name: Package and smoke-test
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $psNativeCommandUseErrorActionPreference = $true
+          ./scripts/build-linguafps-installer.ps1 -Version $env:VERSION -MakeNsis (Get-Command makensis.exe).Source -OutputDir dist-release
+          ./scripts/test-linguafps-installer.ps1 -Installer "dist-release/LinguaFPS-Setup-$env:VERSION-x64.exe"
+          git archive --format=zip --output="dist-release/LinguaFPS-$env:VERSION-source.zip" HEAD
+          $dependencySource = Join-Path $env:LINGUAFPS_BUILD_DEPS 'corresponding-source'
+          if (!(Test-Path $dependencySource)) { throw 'The verified dependency bundle must ship corresponding source archives.' }
+          $sources = @(Get-ChildItem -LiteralPath $dependencySource -File -Filter '*-source.zip')
+          if (!$sources.Count) { throw 'No dependency source archives found.' }
+          $sources | Copy-Item -Destination dist-release
+          git -C src-tauri/target/pushfps-480-linguafps -c user.name=Build -c user.email=build@local commit -m 'LinguaFPS source'
+          $archive = Join-Path $PWD "dist-release/PushFPS-$env:VERSION-native-source.zip"
+          $rawArchive = Join-Path $env:RUNNER_TEMP 'native-source-unreviewed.zip'
+          git -C src-tauri/target/pushfps-480-linguafps archive --format=zip --output=$rawArchive HEAD
+          python scripts/sanitize-linguafps-source-archive.py $rawArchive $archive
+          python scripts/audit-linguafps-release.py dist-release
+          $staging = Get-ChildItem src-tauri/target -Directory -Filter 'linguafps-package-*' |
+            Sort-Object LastWriteTime | Select-Object -Last 1
+          python scripts/audit-linguafps-release.py (Join-Path $staging.FullName 'files')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linguafps-windows
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment: linguafps-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linguafps-windows
+      - name: Sign release checksums and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_REPO: ${{ vars.LINGUAFPS_RELEASE_REPO }}
+          UPDATE_PUBLIC_KEY: ${{ vars.LINGUAFPS_UPDATE_PUBLIC_KEY }}
+          UPDATE_SIGNING_KEY: ${{ secrets.LINGUAFPS_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$RELEASE_REPO" = "$GITHUB_REPOSITORY"
+          test -n "$UPDATE_SIGNING_KEY"
+          test -n "$UPDATE_PUBLIC_KEY"
+          umask 077
+          key="$(mktemp)"
+          pub="$(mktemp)"
+          trap 'rm -f -- "$key" "$pub"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$pub"
+          installer="LinguaFPS-Setup-$VERSION-x64.exe"
+          sha256sum "$installer" *-source.zip > SHA256SUMS.txt
+          openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign "$key" -out SHA256SUMS.txt.sig SHA256SUMS.txt
+          openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify "$pub" -signature SHA256SUMS.txt.sig SHA256SUMS.txt
+          tag="v$VERSION"
+          gh release create "$tag" "$installer" *-source.zip SHA256SUMS.txt SHA256SUMS.txt.sig --repo "$RELEASE_REPO" --target "$GITHUB_SHA" --title "LinguaFPS $VERSION" --generate-notes --draft
+          gh release edit "$tag" --repo "$RELEASE_REPO" --draft=false --latest
+
+

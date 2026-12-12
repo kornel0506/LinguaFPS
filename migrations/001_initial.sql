@@ -1,0 +1,5 @@
+CREATE TABLE documents(kind TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind,id));
+CREATE TABLE cache(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE history(id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, game TEXT NOT NULL, source TEXT NOT NULL, translated TEXT NOT NULL, latency REAL NOT NULL, cached INTEGER NOT NULL);
+CREATE INDEX history_game_id ON history(game,id DESC);
+CREATE TABLE sessions(id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, metrics TEXT NOT NULL);

@@ -1,0 +1,45 @@
+[package]
+name = "linguaplay"
+version = "0.2.48"
+edition = "2024"
+rust-version = "1.90"
+description = "Local game subtitle translation"
+license = "GPL-3.0-only"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+desktop-smoke = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+log = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rayon = "1.12"
+rusqlite = { version = "0.38", features = ["bundled"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sha2 = "0.10"
+strsim = "0.11"
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-log = "2"
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8.9"
+windows-capture = { version = "=2.0.1", path = "vendor/windows-capture" }
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "directml"] }
+winreg = "0.56"
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Security_Authorization_AppCapabilityAccess", "Storage_Streams", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Performance", "Win32_Media_MediaFoundation"] }
+

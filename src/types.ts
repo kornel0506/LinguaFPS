@@ -1,0 +1,82 @@
+export type Source = { kind: 'window' | 'monitor' | 'captureCard'; id: string };
+export type Target = { source: Source; name: string; executable: string };
+export type Region = { x: number; y: number; width: number; height: number };
+export type Preprocess = { grayscale: boolean; contrast: number; threshold: number; upscale: number; denoise: boolean; brightText: boolean };
+export type DisplayMode = 'floating'|'original'|'above'|'below'|'solid'|'adaptive'|'blur'|'pixelate'|'reconstruct';
+export type CaptionPosition = 'floating'|'original'|'above'|'below';
+export type SubtitleRemoval = 'off'|'black'|'blur'|'reconstruct';
+export type StyleMatchKey = 'family'|'size'|'weight'|'italic'|'color'|'opacity'|'outline'|'shadow'|'spacing'|'alignment'|'background';
+export type Presentation = {
+  autoPosition:boolean; followWindow:boolean; offsetX:number; offsetY:number; obsOffsetX:number; gap:number; stabilization:number; stableLayout:boolean;
+  maskPadding:number; dilation:number; feather:number; blur:number; pixelSize:number; pixelStrength:number;
+  algorithm:'boundary'|'diffusion'|'neural'; fullLineMask:boolean; dimReconstruction:boolean; captionBackground:boolean|null; quality:number; refreshMs:number; reconstructionFps:0|30|60|null; styleMs:number; fallback:boolean;
+  styleMode:'classic'|'manual'|'automatic'|'hybrid'; matching:Record<StyleMatchKey,boolean>;
+  italic:boolean; textOpacity:number; outlineColor:string; outlineWidth:number; shadowColor:string;
+  shadowX:number; shadowY:number; shadowBlur:number; letterSpacing:number; borderColor:string; borderWidth:number;
+  fit:'preserve'|'inside'|'expand'|'balance'; minSize:number; maxSize:number; maxWidth:number; wrap:boolean; cycle:DisplayMode[];
+};
+export type Overlay = {
+  presentation: Presentation;
+  position?: CaptionPosition | null;
+  removal?: SubtitleRemoval | null;
+  x: number; y: number; width: number; font: string; size: number; weight: number;
+  color: string; background: string; opacity: number; radius: number; padding: number;
+  outline: boolean; shadow: boolean; alignment: 'left' | 'center' | 'right'; spacing: number;
+  lines: number; durationMs: number; fadeMs: number; mode: DisplayMode | 'translated' | 'both' | 'cover';
+};
+export type Provider = 'ollama'|'openai'|'gemini'|'compatible';
+export type CloudOptions = { provider: Provider; model: string; baseUrl: string; savedModels: Partial<Record<Provider,string>> };
+export type StreamSettings = { enabled:boolean; source:Source|null; captureRegion:Region; width:1280|1920|2560; height:720|1080|1440; fps:30|60; delayMs:number; quality:number; removal:'smart'|'blur'|'solid'|'keep'|'reconstruct'; audioDelayMs:number; minimizeOnStart:boolean };
+export type TokenUsage = { input: number; output: number; cachedInput: number };
+export type Settings = {
+  source: Source | null; shareOverlay: boolean; captureMethod: 'wgc'; region: Region; intervalMs: number; timingRevision: number; ocrLanguage: string; sourceLanguage: string;
+  targetLanguage: string; model: string; endpoint: string; cloud: CloudOptions; timeoutSeconds: number;
+  refineEnglishOcr: boolean;
+  temperature: number; keepAlive: string; prompt: string; contextLines: number; contextNote: string;
+  glossary: Record<string,string>; preprocess: Preprocess; overlay: Overlay;
+  stream: StreamSettings;
+  recordHistory: boolean; cacheEnabled: boolean; stabilityFrames: number; similarity: number;
+  minimizeToTray: boolean; launchAtSignIn: boolean; autoCheckUpdates: boolean; activeProfileId: string | null; locale: 'en' | 'hu'; theme: 'dark' | 'light'; onboarded: boolean;
+  hotkeys: Record<string,string>;
+};
+export type UpdateStatus = { version: string; configured: boolean };
+export type AppUpdate = { version: string; notes: string };
+export type UpdateProgress = { downloaded: number; total: number | null };
+export type OllamaInstallProgress = { stage: 'downloading'|'installing'|'starting'; downloaded: number; total: number | null };
+export type Profile = { id: string; name: string; executable: string; icon?: string | null; autoStart: boolean; updatedAt: number; settings: Settings };
+export type Metrics = {
+  captureMs: number | null; ocrMs: number | null; inferenceMs: number | null; averageMs: number | null;
+  totalMs: number | null; translationMs: number | null; translated: number; cacheHits: number; elapsedSeconds: number; effectMs: number | null;
+};
+export type Live = {
+  stage: 'starting' | 'watching' | 'translating' | 'displaying' | 'paused' | 'retry' | 'stopped';
+  game: string; raw: string; clean: string; translated: string; error: string; overlayNotice: string; cached: boolean; metrics: Metrics;
+};
+export type History = { timestamp: number; game: string; source: string; translated: string; latencyMs: number; cached: boolean };
+export type Model = { name: string; size: number; digest: string };
+export type Snapshot = { image: string; raw: string; clean: string };
+export type DetectedStyle = {
+  fontConfidence?:number|null;
+  family:string;size:number;weight:number;italic:boolean;color:string;opacity:number;outlineColor:string;
+  outlineWidth:number;shadowColor:string;shadowX:number;shadowY:number;shadowBlur:number;letterSpacing:number;
+  lineSpacing:number;alignment:string;background:string;backgroundOpacity:number;
+};
+export type VisualData = {
+  anchor?: {bounds:Region;lines:Region[];speaker:Region|null;alignment:string;vertical:string}|null;
+  patch?: {rect:Region;image:string|null;colors:number[][]|null;feather:number}|null;
+  covers?: {rect:Region;colors:number[][]}[];
+  protected?: Region[];
+  detected?: DetectedStyle|null;
+  viewportPixels:number;safeArea?:Region|null;effectiveMode?:DisplayMode|null;
+};
+export type Caption = { cueId:number; capturedAt:number; displayUntil:number; source:string; text:string; style:Overlay; region:Region; visual?:VisualData|null };
+export type StudioPreview = {image:string;caption:Caption;effectMs:number|null;warning:string|null};
+export type Page = 'dashboard' | 'profiles' | 'live' | 'capture' | 'overlay' | 'stream' | 'models' | 'history' | 'performance' | 'settings' | 'setup';
+export type Gpu = { name: string; usage: number; memoryUsed: number; memoryTotal: number };
+export type DeviceMetrics = { cpuPercent: number; memoryUsed: number; memoryTotal: number; gpus: Gpu[] | null };
+export type Preset = { name: string; style: Overlay };
+export type Diagnostics = { appVersion: string; windowsVersion: string | null; captureAvailable: boolean; ocrLanguages: string[]; targetCount: number; dataPath: string; logPath: string };
+export type ModelProgress = { status: string; total?: number; completed?: number };
+export const sourceKey = (source: Source | null) => source ? source.kind + ':' + source.id : '';
+export const milliseconds = (ms: number | null | undefined) => ms == null ? '—' : ms.toFixed(ms < 10 ? 1 : 0) + ' ms';
+export const bytes = (value: number) => (value / 1_073_741_824).toFixed(1) + ' GB';

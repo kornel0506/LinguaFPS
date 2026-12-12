@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-release/
+target/
+*.local
+*.key
+*.dpapi
+.env
+.env.*

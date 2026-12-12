@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LinguaPlay Stream Output</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%;object-fit:contain}#status{position:fixed;left:12px;top:12px;padding:8px 11px;background:#111b;color:#fff;font:13px 'Segoe UI',sans-serif;border-radius:6px}#status:empty{display:none}
+</style>
+</head>
+<body><canvas id="output"></canvas><div id="status">Waiting for LinguaPlay Stream Output…</div>
+<script>
+const canvas=document.querySelector('#output'),ctx=canvas.getContext('2d',{alpha:false}),status=document.querySelector('#status');
+let last=-1,delayMs=0,stopped=false;
+const patchImages=new Map();
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rgba=c=>Array.isArray(c)?`rgba(${c[0]},${c[1]},${c[2]},${(c[3]??255)/255})`:c||'#000';
+const box=r=>({x:r.x*canvas.width,y:r.y*canvas.height,w:r.width*canvas.width,h:r.height*canvas.height});
+async function patchImage(src){
+  if(!patchImages.has(src)){
+    const pending=fetch(src).then(r=>r.blob()).then(blob=>createImageBitmap(blob));
+    patchImages.set(src,pending);
+    if(patchImages.size>4){const [oldKey,oldValue]=patchImages.entries().next().value;patchImages.delete(oldKey);oldValue.then(bitmap=>bitmap.close()).catch(()=>{});}
+  }
+  return patchImages.get(src);
+}
+async function paintPatch(v,removal){
+  if(!v)return;
+  const patch=v.patch;
+  const list=[...(v.covers||[])];
+  if(patch?.rect)list.unshift(patch);
+  if(removal==='keep')return;
+  if(list.length===0){
+    const lines=v.anchor?.lines?.length?v.anchor.lines:[v.anchor?.bounds].filter(Boolean);
+    for(const line of lines){const margin=Math.max(.0015,line.height*.14);list.push({rect:{x:clamp(line.x-margin,0,1),y:clamp(line.y-margin,0,1),width:clamp(line.width+margin*2,0,1),height:clamp(line.height+margin*2,0,1)},colors:null,image:null});}
+  }
+  for(const item of list){
+    const r=box(item.rect);if(r.w<1||r.h<1)continue;
+    if(removal==='reconstruct'&&item.image){try{ctx.drawImage(await patchImage(item.image),r.x,r.y,r.w,r.h);}catch{}continue;}
+    if(removal==='blur'){
+      const temp=document.createElement('canvas');temp.width=Math.max(1,Math.ceil(r.w));temp.height=Math.max(1,Math.ceil(r.h));
+      const tmp=temp.getContext('2d');tmp.filter=`blur(${Math.max(3,Math.min(16,r.h*.14))}px)`;tmp.drawImage(canvas,r.x,r.y,r.w,r.h,0,0,r.w,r.h);tmp.filter='none';
+      ctx.drawImage(temp,r.x,r.y,r.w,r.h);
+      if(item.colors?.length){const g=ctx.createLinearGradient(r.x,0,r.x+r.w,0);item.colors.forEach((c,i)=>g.addColorStop(item.colors.length===1?0:i/(item.colors.length-1),rgba(c)));ctx.fillStyle=g;ctx.globalAlpha=.12;ctx.fillRect(r.x,r.y,r.w,r.h);ctx.globalAlpha=1;}
+      continue;
+    }
+    if(removal==='solid'){ctx.fillStyle='#08080a';ctx.fillRect(r.x,r.y,r.w,r.h);continue;}
+    if(item.image){try{ctx.drawImage(await patchImage(item.image),r.x,r.y,r.w,r.h);}catch{}continue;}
+    if(item.colors?.length){const g=ctx.createLinearGradient(r.x,0,r.x+r.w,0);item.colors.forEach((c,i)=>g.addColorStop(item.colors.length===1?0:i/(item.colors.length-1),rgba(c)));ctx.fillStyle=g;ctx.fillRect(r.x,r.y,r.w,r.h);}
+    else {ctx.fillStyle='rgba(0,0,0,.84)';ctx.fillRect(r.x,r.y,r.w,r.h);}
+  }
+}
+function wrapLine(text,maxWidth){const words=text.split(/\s+/);const out=[];let line='';for(const word of words){const test=line?line+' '+word:word;if(line&&ctx.measureText(test).width>maxWidth){out.push(line);line=word}else line=test}if(line)out.push(line);return out}
+function paintCaption(c){
+  if(!c||!c.text||c.displayUntil&&c.displayUntil<last)return;
+  const s=c.style||{},p=s.presentation||{},v=c.visual||{},anchor=v.anchor?.bounds||c.region||{x:.08,y:.78,width:.84,height:.18};
+  const classic=p.styleMode==='classic'||p.styleMode==='automatic'&&!v.detected;
+  const size=clamp(s.size||30,16,92)*(canvas.width/(v.viewportPixels||canvas.width));
+  const family=classic?'Segoe UI':s.font||'Segoe UI',weight=s.weight||650;
+  const color=classic?'#fff':s.color||'#fff',align=s.alignment||'center';
+  const width=clamp((p.stableLayout?s.width:anchor.width)||anchor.width,.08,1)*canvas.width;
+  const x=clamp(anchor.x*canvas.width+(anchor.width*canvas.width-width)/2,0,canvas.width-width);
+  const position=s.position||'original';let y=anchor.y*canvas.height;
+  if(position==='floating'||position==='above')y=Math.max(size,anchor.y*canvas.height-size*1.65);
+  if(position==='below')y=Math.min(canvas.height-size,anchor.y*canvas.height+anchor.height*canvas.height+size*.3);
+  if(position==='floating')y=canvas.height-size*2.2;
+  const lines=c.text.split('\n');
+  ctx.font=`${weight} ${size}px "${family}",sans-serif`;ctx.textBaseline='top';ctx.textAlign=align;
+  const maxWidth=width*.98;const wrapped=lines.flatMap(line=>wrapLine(line,maxWidth));
+  const lineHeight=size*(classic?1.24:s.spacing||1.24);const totalH=wrapped.length*lineHeight;const top=clamp(y-totalH/2,0,canvas.height-totalH);
+  if(p.captionBackground!==false&&(s.opacity||0)>.02){const pad=(s.padding||8)*(canvas.width/(v.viewportPixels||canvas.width));ctx.fillStyle=`${s.background||'#10101a'}`;ctx.globalAlpha=clamp(s.opacity,0,.95);ctx.beginPath();ctx.roundRect(Math.max(0,x-pad),top-pad,Math.min(canvas.width- Math.max(0,x-pad),width+pad*2),totalH+pad*2,(s.radius||8));ctx.fill();ctx.globalAlpha=1;}
+  const outline=p.outlineWidth||0;const anchorX=align==='left'?x:align==='right'?x+width:x+width/2;
+  const sourceNames=[...new Set((c.source||'').split('\n').map(line=>line.match(/^\s*([^:：]{1,48}[:：])/)).filter(Boolean).map(m=>m[1].slice(0,-1).trim()))];
+  let speakerRow=0;
+  for(let i=0;i<wrapped.length;i++){
+    const line=wrapped[i];const m=line.match(/^\s*([^:：]{1,48}[:：])/);const isSpeaker=!!m&&sourceNames.some(n=>n.toLowerCase()===m[1].slice(0,-1).trim().toLowerCase());
+    ctx.lineWidth=Math.max(1,outline*2);ctx.strokeStyle=p.outlineColor||'#000';ctx.shadowColor=p.shadowColor||'#000';ctx.shadowBlur=(p.shadowBlur||4)*(canvas.width/(v.viewportPixels||canvas.width));ctx.shadowOffsetY=(p.shadowY||2)*(canvas.width/(v.viewportPixels||canvas.width));
+    if(isSpeaker){const speakerColor=speakerRow++%2?'#79d7ff':'#ffd36a';const prefix=m[1];const rest=line.slice(m[0].length);const start=align==='left'?x:align==='right'?x+width-ctx.measureText(line).width:x+width/2-ctx.measureText(line).width/2;ctx.textAlign='left';if(outline){ctx.strokeText(prefix,start,top+i*lineHeight);ctx.strokeText(rest,start+ctx.measureText(prefix).width,top+i*lineHeight)}ctx.fillStyle=speakerColor;ctx.fillText(prefix,start,top+i*lineHeight);ctx.fillStyle=color;ctx.fillText(rest,start+ctx.measureText(prefix).width,top+i*lineHeight);ctx.textAlign=align;}
+    else{ctx.fillStyle=color;if(outline)ctx.strokeText(line,anchorX,top+i*lineHeight,maxWidth);ctx.fillText(line,anchorX,top+i*lineHeight,maxWidth);}
+  }
+  ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+}
+async function poll(){
+  if(stopped)return;
+  try{
+    const r=await fetch(`/stream-frame?since=${last}`,{cache:'no-store'});
+    if(r.status===200){const bytes=await r.arrayBuffer();const headerLength=new DataView(bytes).getUint32(0,true);const packet=JSON.parse(new TextDecoder().decode(bytes.slice(4,4+headerLength)));last=packet.timestamp;delayMs=packet.delayMs||delayMs;
+      if(canvas.width!==packet.width||canvas.height!==packet.height){canvas.width=packet.width;canvas.height=packet.height;}
+      if(packet.pixelFormat==='rgba'){const rgba=new Uint8ClampedArray(bytes,4+headerLength,packet.width*packet.height*4);ctx.putImageData(new ImageData(rgba,packet.width,packet.height),0,0);}
+      else{const image=await createImageBitmap(new Blob([bytes.slice(4+headerLength)],{type:'image/jpeg'}));ctx.drawImage(image,0,0,canvas.width,canvas.height);image.close();}
+      await paintPatch(packet.overlay?.caption?.visual,packet.removal);paintCaption(packet.overlay?.caption);
+      status.textContent='';
+    }else if(r.status!==204){status.textContent='LinguaPlay stream is unavailable';}
+  }catch{status.textContent='Waiting for LinguaPlay Stream Output…';}
+  window.setTimeout(poll,Math.max(2,1000/(window.streamFps||60)));
+}
+async function stats(){try{const s=await(await fetch('/stream-status',{cache:'no-store'})).json();window.streamFps=s.targetFps||60;if(s.running)status.textContent='';else status.textContent='Waiting for LinguaPlay Stream Output…';}catch{}window.setTimeout(stats,800)}
+poll();stats();
+window.addEventListener('beforeunload',()=>{stopped=true});
+</script>
+</body>
+</html>
