@@ -131,7 +131,13 @@ jobs:
           openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign "$key" -out SHA256SUMS.txt.sig SHA256SUMS.txt
           openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -verify "$pub" -signature SHA256SUMS.txt.sig SHA256SUMS.txt
           tag="v$VERSION"
-          gh release create "$tag" "$installer" *-source.zip SHA256SUMS.txt SHA256SUMS.txt.sig --repo "$RELEASE_REPO" --target "$GITHUB_SHA" --title "LinguaFPS $VERSION" --generate-notes --draft
+          if draft="$(gh release view "$tag" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            test "$draft" = true
+            gh release edit "$tag" --repo "$RELEASE_REPO" --target "$GITHUB_SHA"
+            gh release upload "$tag" "$installer" *-source.zip SHA256SUMS.txt SHA256SUMS.txt.sig --repo "$RELEASE_REPO" --clobber
+          else
+            gh release create "$tag" "$installer" *-source.zip SHA256SUMS.txt SHA256SUMS.txt.sig --repo "$RELEASE_REPO" --target "$GITHUB_SHA" --title "LinguaFPS $VERSION" --generate-notes --draft
+          fi
           gh release edit "$tag" --repo "$RELEASE_REPO" --draft=false --latest
 
 
